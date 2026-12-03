@@ -124,7 +124,7 @@ function claude-spsp {
 #
 # Replaced the API-mode functions (claude-api*) 2026-08-21: never used, and the slot
 # was wanted for OpenRouter. Everything in a claude-or session -- Claude models
-# included -- bills the OpenRouter key, not the Pro subscription.
+# included -- bills the OpenRouter key, not the subscription.
 
 # Delegates to Get-Secret.ps1 rather than repeating its two lines, as Import-GitHubToken
 # does. Three separate copies of this decrypt existed; a store none of them could read

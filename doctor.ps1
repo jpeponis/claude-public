@@ -422,6 +422,9 @@ function Get-TerminalProfileEdition {
     } catch { return $null }
     if (-not $termProfile) { return $null }
     $cmd = [string]$termProfile.commandline
+    # Terminal's built-in Windows PowerShell profile keeps its commandline in the app's
+    # own defaults, so settings.json holds only this fixed GUID and a name.
+    if (-not $cmd -and $termProfile.guid -eq '{61c54bbd-c2c6-5271-96e7-009a87ff44bf}') { $cmd = 'powershell.exe' }
     if ($termProfile.source -eq 'Windows.Terminal.PowershellCore' -or
         $cmd -match '(?i)(^|[\\/"\s])pwsh(\.exe)?("|\s|$)') { return 'PowerShell 7+' }
     if ($cmd -match '(?i)(^|[\\/"\s])powershell(\.exe)?("|\s|$)') { return 'Windows PowerShell 5.1' }

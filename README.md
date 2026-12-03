@@ -25,7 +25,10 @@ Two scope notes up front:
   - `CLAUDE.md` — User-level instructions: what holds wherever you start a session. Also the
     *source* of the generated Codex instructions (see below)
   - `statusline-command.ps1` — Statusline showing user@machine, directory and git branch,
-    subscription usage for the current five-hour window, and context-window fullness
+    subscription usage with time to reset (the five-hour window, or the seven-day window,
+    marked `7d:`, when Claude Code reports no five-hour one), and context-window fullness.
+    Usage comes from the `rate_limits` data Claude Code passes the script, so it makes no
+    network call and reads no credentials
   - `agents/` — Authored agent definitions (file-manager, for bulk file operations that would
     otherwise eat the main context). `directed.md` and `research-worker.md` also land in
     `~/.claude/agents/`, but they are **generated** — see `directed-agent/` below

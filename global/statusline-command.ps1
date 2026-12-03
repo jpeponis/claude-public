@@ -1,6 +1,6 @@
 # Claude Code statusLine - PowerShell port
 # Mirrors Git Bash PS1 colors
-# Uses OAuth API for real usage data (matches /usage output)
+# Usage data comes from the rate_limits object Claude Code passes on stdin
 $ErrorActionPreference = 'SilentlyContinue'
 $esc = [char]0x1b
 
@@ -33,50 +33,20 @@ try {
 # MSYSTEM label
 $msystem = if ($env:MSYSTEM) { $env:MSYSTEM } else { 'MINGW64' }
 
-# --- OAuth Usage API (cached to avoid hammering the endpoint) ---
+# --- Plan usage ---
 $usageStr = ''
 $resetStr = ''
-$cachePath = Join-Path $env:USERPROFILE '.claude\.usage-cache.json'
-$cacheMaxAge = 60  # seconds between API calls
-
 $usageData = $null
-$cacheValid = $false
+$usageLabel = ''
 
-# Try reading cache
-if (Test-Path $cachePath) {
-    try {
-        $cache = Get-Content $cachePath -Raw | ConvertFrom-Json
-        $cacheAge = ((Get-Date) - [datetime]::Parse($cache.fetched_at)).TotalSeconds
-        if ($cacheAge -lt $cacheMaxAge) {
-            $usageData = $cache
-            $cacheValid = $true
-        }
-    } catch {}
-}
-
-# Fetch fresh data if cache is stale
-if (-not $cacheValid) {
-    try {
-        $credsPath = Join-Path $env:USERPROFILE '.claude\.credentials.json'
-        if (Test-Path $credsPath) {
-            $creds = Get-Content $credsPath -Raw | ConvertFrom-Json
-            $token = $creds.claudeAiOauth.accessToken
-            $headers = @{
-                'Authorization'  = "Bearer $token"
-                'anthropic-beta' = 'oauth-2025-04-20'
-                'Content-Type'   = 'application/json'
-            }
-            $resp = Invoke-RestMethod -Uri 'https://api.anthropic.com/api/oauth/usage' `
-                                      -Method GET -Headers $headers -TimeoutSec 5
-            $usageData = @{
-                utilization = $resp.five_hour.utilization
-                resets_at   = $resp.five_hour.resets_at
-                fetched_at  = (Get-Date).ToString('o')
-            }
-            # Write cache
-            $usageData | ConvertTo-Json | Set-Content $cachePath -Force
-        }
-    } catch {}
+# Usage comes from the rate_limits object Claude Code passes on stdin.
+# Each window may be absent (some plans have no 5-hour limit); fall back to the 7-day window.
+$rl = $data.rate_limits
+if ($rl -and $rl.five_hour -and $null -ne $rl.five_hour.used_percentage) {
+    $usageData = @{ utilization = $rl.five_hour.used_percentage; resets_at = $rl.five_hour.resets_at }
+} elseif ($rl -and $rl.seven_day -and $null -ne $rl.seven_day.used_percentage) {
+    $usageData = @{ utilization = $rl.seven_day.used_percentage; resets_at = $rl.seven_day.resets_at }
+    $usageLabel = '7d:'
 }
 
 # Format usage percentage (color-coded)
@@ -88,18 +58,19 @@ if ($usageData -and $null -ne $usageData.utilization) {
         ($pctInt -ge 50) { "$esc[33m"; break }
         default          { "$esc[37m" }
     }
-    $usageStr = "${pctColor}${pctInt}%$esc[0m"
+    $usageStr = "${pctColor}${usageLabel}${pctInt}%$esc[0m"
 }
 
 # Format reset timer
 if ($usageData -and $usageData.resets_at) {
     try {
-        $resetTime = [DateTimeOffset]::Parse($usageData.resets_at).LocalDateTime
+        $resetTime = [DateTimeOffset]::FromUnixTimeSeconds([long]$usageData.resets_at).LocalDateTime
         $remaining = ($resetTime - (Get-Date)).TotalSeconds
         if ($remaining -gt 0) {
-            $h = [math]::Floor($remaining / 3600)
+            $d = [math]::Floor($remaining / 86400)
+            $h = [math]::Floor(($remaining % 86400) / 3600)
             $m = [math]::Floor(($remaining % 3600) / 60)
-            $resetStr = "$esc[36m${h}h${m}m$esc[0m"
+            $resetStr = if ($d -gt 0) { "$esc[36m${d}d${h}h$esc[0m" } else { "$esc[36m${h}h${m}m$esc[0m" }
         } else {
             $resetStr = "$esc[32mreset$esc[0m"
         }

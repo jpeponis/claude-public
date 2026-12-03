@@ -10,6 +10,6 @@
 # between machines, and keep machine state (trust records, notices, auth) out.
 # Examples:
 #
-# model = "gpt-5.2"
+# model = "<a current model ID from https://developers.openai.com/codex/models>"
 # model_reasoning_effort = "high"
 # personality = "pragmatic"
