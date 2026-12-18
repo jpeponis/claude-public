@@ -210,7 +210,8 @@ $drifted = @()
 $deployedPairs = @()
 foreach ($map in $plan.Files) {
     foreach ($dest in @($map.Destinations)) {
-        $deployedPairs += @{ Repo = (Join-Path $repoRoot $map.Repo); Local = $dest; Label = "$($map.Repo) -> $dest" }
+        $deployedPairs += @{ Repo = (Join-Path $repoRoot $map.Repo); Local = $dest; Label = "$($map.Repo) -> $dest"
+                             MachineTables = $map.MachineTables }
     }
 }
 foreach ($set in $plan.Dirs) {
@@ -230,7 +231,13 @@ foreach ($p in $deployedPairs) {
     if (-not (Test-Path $p.Repo) -or -not (Test-Path $p.Local)) { continue }   # absence reported above
     $expected = Expand-Tokens -Text (Read-TextFile $p.Repo) `
                               -UserName $env:USERNAME -ConfigRoot $configRoot -Desktop $desktopTok
-    if (-not [string]::Equals((Read-TextFile $p.Local), $expected, [StringComparison]::Ordinal)) { $drifted += $p.Label }
+    # Compared as collect would take it: a MachineTables table is this machine's to keep,
+    # and neither remedy named below would make it match.
+    $installed = Read-TextFile $p.Local
+    foreach ($table in @($p.MachineTables | Where-Object { $_ })) {
+        $installed = Remove-TomlTable -Text $installed -Table $table
+    }
+    if (-not [string]::Equals($installed, $expected, [StringComparison]::Ordinal)) { $drifted += $p.Label }
 }
 
 if ($drifted.Count -eq 0) {

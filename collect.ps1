@@ -155,7 +155,7 @@ function Restore-RepoOwnedKey {
 
 # Helper: read, parameterize machine paths, and write a single file
 function Copy-Parameterized {
-    param([string]$SrcPath, [string]$DestPath, [string]$Label)
+    param([string]$SrcPath, [string]$DestPath, [string]$Label, [string[]]$MachineTables)
 
     if (-not (Test-Path $SrcPath)) {
         Write-Host "[SKIP] $Label (not found)" -ForegroundColor Yellow
@@ -164,6 +164,11 @@ function Copy-Parameterized {
     }
 
     $content = Read-TextFile $SrcPath
+
+    # Machine state the owning program wrote into a portable file stays on the machine.
+    foreach ($table in @($MachineTables | Where-Object { $_ })) {
+        $content = Remove-TomlTable -Text $content -Table $table
+    }
 
     # Machine paths -> tokens: config root, Desktop, then the account name as a path
     # segment. The slash-spelling, ordering and case rules live with the function, beside
@@ -198,7 +203,8 @@ foreach ($owner in (@($manifest.Dirs) + @($manifest.Files))) {
 # the generated AGENTS.md files are rebuilt from their sources at the end of this run.
 foreach ($map in $manifest.Files) {
     if ($map.Authority -ne 'installed') { continue }
-    Copy-Parameterized -SrcPath $map.CollectFrom -DestPath (Join-Path $repoRoot $map.Repo) -Label $map.Repo
+    Copy-Parameterized -SrcPath $map.CollectFrom -DestPath (Join-Path $repoRoot $map.Repo) -Label $map.Repo `
+                       -MachineTables $map.MachineTables
 }
 
 # Process directories

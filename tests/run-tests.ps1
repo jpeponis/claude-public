@@ -241,6 +241,20 @@ Assert-True (-not (Test-ForeignDestination -Manifest $fm -Path (Join-Path $local
 Assert-True (-not (Test-ForeignDestination -Manifest $fm -Path (Join-Path $localSkills 'synced-notes\SKILL.md'))) "a member merely prefixed by the name is not foreign"
 Assert-True (-not (Test-ForeignDestination -Manifest $fm -Path (Join-Path $tmp 'elsewhere\synced\x'))) "outside every destination is not foreign"
 Assert-True (Test-ForeignDestination -Manifest $m -Path 'X:\ch\skills\synced\x\SKILL.md') "the real manifest keeps Claude Code's synced cache foreign"
+Assert-True (Test-ForeignDestination -Manifest $m -Path 'X:\ch\skills\.trash\123-abc\gone\SKILL.md') "and the skills trash: a deleted skill is not collected"
+
+# --- Machine tables: one program's state inside a portable TOML file ---------------
+Section "Machine tables"
+
+$portable = "model = `"m`"`n`n[tui]`npet = `"disabled`"`n"
+$nux      = "[tui.model_availability_nux]`n`"gpt-5.5`" = 4`n`"gpt-6.1-sol`" = 1`n"
+Assert-Eq (Remove-TomlTable -Text ($portable + "`n" + $nux) -Table 'tui.model_availability_nux') $portable "a trailing table goes, with the blank line that led to it"
+Assert-Eq (Remove-TomlTable -Text ("a = 1`n`n" + $nux + "`n[tui]`npet = 1`n") -Table 'tui.model_availability_nux') "a = 1`n`n[tui]`npet = 1`n" "a table in the middle goes; its neighbours stay"
+Assert-Eq (Remove-TomlTable -Text $portable -Table 'tui.model_availability_nux') $portable "text without the table comes back untouched"
+Assert-Eq (Remove-TomlTable -Text ("[tui.model_availability_nux_v2]`nx = 1`n") -Table 'tui.model_availability_nux') "[tui.model_availability_nux_v2]`nx = 1`n" "a table merely prefixed by the name stays"
+Assert-Eq (Remove-TomlTable -Text ($portable + "`n" + $nux).Replace("`n", "`r`n") -Table 'tui.model_availability_nux') $portable.Replace("`n", "`r`n") "CRLF text keeps its line endings"
+Assert-Eq (Remove-TomlTable -Text '' -Table 't') '' "empty text is not an error"
+Assert-Eq (@($m.Files | Where-Object { $_.Id -eq 'codex-profile' })[0].MachineTables -join ',') 'tui.model_availability_nux' "the real manifest keeps Codex's notice counters out of the profile"
 
 # --- Reading files back: empty is '', not $null ----------------------------------
 Section "Empty files"

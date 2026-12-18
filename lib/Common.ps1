@@ -85,7 +85,12 @@ function Get-DesktopPath {
 #                 this artifact's destination. collect never reads them, and deploy
 #                 never prunes them -- a file an earlier deploy wrote there is released
 #                 from the deployed manifest, not deleted. claude-skills names 'synced',
-#                 Claude Code's own cache of the skills it downloads from claude.ai.
+#                 Claude Code's own cache of the skills it downloads from claude.ai,
+#                 and '.trash', where deleted skills are parked.
+#   MachineTables (Files, TOML only) tables the owning program rewrites with this
+#                 machine's state inside an otherwise portable file. collect drops them
+#                 (Remove-TomlTable) and doctor ignores them when comparing; deploy still
+#                 writes the repo's copy, so the program starts those tables over.
 #   Optional      (Dirs) doctor reports an empty repo set as OK, not a warning.
 #
 # Deliberately NOT in this manifest, each for a reason worth keeping:
@@ -138,8 +143,12 @@ function Get-ArtifactManifest {
                Destinations = @("$DesktopDir\CLAUDE.md");              CollectFrom = "$DesktopDir\CLAUDE.md" }
             @{ Id = 'desktop-settings'; Repo = 'project-desktop\.claude\settings.local.json'; Authority = 'installed'
                Destinations = @("$DesktopDir\.claude\settings.local.json"); CollectFrom = "$DesktopDir\.claude\settings.local.json" }
+            # Codex wrote its per-model notice counters ([tui.model_availability_nux]) into
+            # this file, whose own header says UI nux must never live in it. Caught in a
+            # push dry run on 2026-12-05, before it reached the repo.
             @{ Id = 'codex-profile';    Repo = 'codex\personal.config.toml';    Authority = 'installed'
-               Destinations = @("$CodexHome\personal.config.toml");    CollectFrom = "$CodexHome\personal.config.toml" }
+               Destinations = @("$CodexHome\personal.config.toml");    CollectFrom = "$CodexHome\personal.config.toml"
+               MachineTables = @('tui.model_availability_nux') }
             @{ Id = 'codex-memory';     Repo = 'codex\AGENTS.md';               Authority = 'repository'
                Destinations = @("$CodexHome\AGENTS.md")
                GeneratedFrom = 'global\CLAUDE.md'; GeneratedExtra = 'codex\AGENTS.extra.md' }
@@ -181,9 +190,12 @@ function Get-ArtifactManifest {
             # 'synced' is Claude Code's cache of claude.ai skills (docs, docx, pdf, ...),
             # rewritten by Claude Code itself. Collected once by accident (2026-09-19):
             # 217 files, no SKILL.md, and a deploy fighting the program that owns them.
+            # '.trash' holds skills deleted on this machine. Collecting it would ship a
+            # deleted skill to every other machine (nearly did, 2026-12-05: nine files of
+            # one removed the day before).
             @{ Id = 'claude-skills'; Name = 'claude skills'; Repo = 'global\skills'; Authority = 'installed'
                Destinations = @("$ClaudeHome\skills"); CollectFrom = "$ClaudeHome\skills"
-               Filter = '*'; Recurse = $true; ExcludeMembersOf = 'shared-skills'; ForeignMembers = @('synced') }
+               Filter = '*'; Recurse = $true; ExcludeMembersOf = 'shared-skills'; ForeignMembers = @('synced', '.trash') }
             @{ Id = 'codex-skills'; Name = 'codex-only skills'; Repo = 'codex\skills'; Authority = 'installed'
                Destinations = @("$AgentsHome\skills"); CollectFrom = "$AgentsHome\skills"
                Filter = '*'; Recurse = $true; ExcludeMembersOf = 'shared-skills'; Optional = $true }
@@ -311,6 +323,39 @@ function Test-ForeignDestination {
         }
     }
     return $false
+}
+
+# TOML text without one table: its header line and everything up to the next table
+# header or the end of the file. Used for an artifact's MachineTables. Line-based, not
+# a TOML parser: a table is removed only on an exact header match, so text without that
+# header comes back untouched, and the rest of the file is never reformatted.
+function Remove-TomlTable {
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
+        [Parameter(Mandatory)][string]$Table
+    )
+    $header = '^\s*\[\s*' + [regex]::Escape($Table) + '\s*\]\s*(#.*)?$'
+    $kept = New-Object System.Collections.Generic.List[string]
+    $inside = $false
+    $found = $false
+    foreach ($line in ($Text -split '\r?\n')) {
+        if ($line -match '^\s*\[') {
+            $inside = $line -match $header
+            if ($inside) { $found = $true }
+        }
+        if (-not $inside) { $kept.Add($line) }
+    }
+    if (-not $found) { return $Text }
+
+    $nl = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $result = $kept -join $nl
+    # The table ran to the end of the file: it took the final newline with it and left
+    # behind the blank line that used to separate it from the table above.
+    if ($inside) {
+        $result = $result.TrimEnd()
+        if ($Text -match '\n\z') { $result += $nl }
+    }
+    return $result
 }
 
 # Which installed-authoritative artifacts a set of repo-side changes could collide
